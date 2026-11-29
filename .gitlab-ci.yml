@@ -67,7 +67,11 @@ variables:
   #                      tabled_derive -> tabled (already at latest).
   #   RUSTSEC-2026-0543  chrono and chrono-tz unmaintained, only via
   #   RUSTSEC-2026-0555  rxing (QR decode); mirrors deny.toml (private#1274).
-  AUDIT_IGNORES: "--ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555"
+  #   RUSTSEC-2026-0620  curve25519-dalek 4.1.3 via vauchi-core; its AVX-512
+  #                      backend builds only under nightly rustc. Owner
+  #                      confirmed, review by 2026-12-29; mirrors deny.toml
+  #                      (private#1428).
+  AUDIT_IGNORES: "--ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555 --ignore RUSTSEC-2026-0620"
 
 stages:
   - auto-tag
