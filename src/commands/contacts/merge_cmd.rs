@@ -32,6 +32,10 @@ pub fn merge(config: &CliConfig, contact1: &str, contact2: &str, locale: &str) -
         bail!("Cannot merge a contact with itself");
     }
 
+    if primary.is_exchanged() != secondary.is_exchanged() {
+        bail!("Cannot merge exchanged and imported contacts");
+    }
+
     let primary_name = primary.display_name().to_string();
     let secondary_name = secondary.display_name().to_string();
     let secondary_id = secondary.id().to_string();

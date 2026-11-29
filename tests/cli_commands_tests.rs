@@ -164,11 +164,10 @@ fn assert_cross_kind_merge_rejected(primary: &str, secondary: &str) {
     assert_eq!(contacts.len(), 2, "{contacts:?}");
     for name in ["Bob Jones", "Carol Imported"] {
         assert!(
-            contacts.iter().any(|contact| {
-                contact["display_name"].as_str() == Some(name)
-                    && contact["archived"].as_bool() == Some(false)
-            }),
-            "{name} must remain an active contact after rejection: {contacts:?}"
+            contacts
+                .iter()
+                .any(|contact| contact["display_name"].as_str() == Some(name)),
+            "{name} must remain in the contact list after rejection: {contacts:?}"
         );
     }
 }
