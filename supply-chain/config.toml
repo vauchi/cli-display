@@ -895,6 +895,11 @@ criteria = "safe-to-deploy"
 version = "1.0.10"
 criteria = "safe-to-deploy"
 
+[[exemptions.whereat]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "Unaudited dependency added for private#806 avatar encoding."
+
 [[exemptions.windows-core]]
 version = "0.62.2"
 criteria = "safe-to-deploy"
@@ -1022,6 +1027,11 @@ criteria = "safe-to-deploy"
 [[exemptions.yoke-derive]]
 version = "0.8.2"
 criteria = "safe-to-deploy"
+
+[[exemptions.zenwebp]]
+version = "0.2.1"
+criteria = "safe-to-deploy"
+notes = "Unaudited pure Rust lossy encoder; private#806."
 
 [[exemptions.zerocopy]]
 version = "0.8.55"
