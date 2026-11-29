@@ -136,3 +136,51 @@ fn duplicates_need_at_least_two_contacts() {
         "{found}"
     );
 }
+
+fn mixed_kind_pair() -> Cli {
+    let (alice, _bob) = common::exchanged_pair();
+    let vcf = alice.data_dir().join("imported.vcf");
+    std::fs::write(
+        &vcf,
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Carol Imported\r\nEND:VCARD\r\n",
+    )
+    .unwrap();
+    alice.stdout(&["contacts", "import-vcf", vcf.to_str().unwrap()]);
+    alice
+}
+
+fn assert_cross_kind_merge_rejected(primary: &str, secondary: &str) {
+    let alice = mixed_kind_pair();
+
+    let error = stderr(&alice, &["contacts", "merge", primary, secondary]);
+    assert!(
+        error.contains("Cannot merge exchanged and imported contacts"),
+        "{primary} <- {secondary}: {error}"
+    );
+
+    let raw = alice.stdout(&["--raw", "contacts", "list"]);
+    let contacts: serde_json::Value = serde_json::from_str(&raw).expect("JSON document");
+    let contacts = contacts.as_array().expect("contact array");
+    assert_eq!(contacts.len(), 2, "{contacts:?}");
+    for name in ["Bob Jones", "Carol Imported"] {
+        assert!(
+            contacts.iter().any(|contact| {
+                contact["display_name"].as_str() == Some(name)
+                    && contact["archived"].as_bool() == Some(false)
+            }),
+            "{name} must remain an active contact after rejection: {contacts:?}"
+        );
+    }
+}
+
+// @scenario: contacts_management :: Reject cross-kind merge
+#[test]
+fn cross_kind_merge_with_imported_primary_preserves_both_contacts() {
+    assert_cross_kind_merge_rejected("Carol Imported", "Bob Jones");
+}
+
+// @scenario: contacts_management :: Reject cross-kind merge
+#[test]
+fn cross_kind_merge_with_exchanged_primary_preserves_both_contacts() {
+    assert_cross_kind_merge_rejected("Bob Jones", "Carol Imported");
+}
