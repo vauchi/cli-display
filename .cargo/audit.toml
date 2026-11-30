@@ -2,10 +2,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Advisory exceptions live in deny.toml only (ADR-086 amendment
+# 2026-11-29); CI passes them to cargo-audit as --ignore flags. This empty
+# list stays so a user-level ~/.cargo/audit.toml cannot change what a local
+# cargo audit ignores: a project file replaces it.
 [advisories]
-ignore = [
-    # aws-lc-sys CVEs — TLS-only usage, no direct crypto exposure.
-    # Fix: cargo update -p aws-lc-sys across workspace.
-    "RUSTSEC-2026-0044",
-    "RUSTSEC-2026-0048",
-]
+ignore = []

@@ -23,12 +23,13 @@ include:
   - project: 'vauchi/scripts'
     # The first ci-templates tag that knows cli-display and tui-display,
     # which this repository is renamed to (private#1233).
-    ref: ci-templates-v2026.11.26
+    ref: ci-templates-v2026.11.31
     file:
       - '/ci-templates/rust-base.yml'
       - '/ci-templates/allow-git.yml'
       - '/ci-templates/allow-direct-guard.yml'
       - '/ci-templates/security.yml'
+      - '/ci-templates/advisory-exceptions.yml'
       - '/ci-templates/coverage.yml'
       - '/ci-templates/mr-rules.yml'
       - '/ci-templates/downstream.yml'
@@ -57,21 +58,10 @@ include:
     RUSTC_WRAPPER: ""
 
 variables:
-  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.26"
+  VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.31"
   # Shared-template checks (quality:*, file-size:*, allow-direct:check) are
   # held back on main too, like the checks marked below (vauchi/private#1179).
   MAIN_RETEST_TEMPLATES: "on"
-  # cargo audit runs with --deny warnings; every entry here is an
-  # advisory with no fix available to us, not one we chose to skip.
-  #   RUSTSEC-2026-0173  proc-macro-error2 unmaintained, reached through
-  #                      tabled_derive -> tabled (already at latest).
-  #   RUSTSEC-2026-0543  chrono and chrono-tz unmaintained, only via
-  #   RUSTSEC-2026-0555  rxing (QR decode); mirrors deny.toml (private#1274).
-  #   RUSTSEC-2026-0620  curve25519-dalek 4.1.3 via vauchi-core; its AVX-512
-  #                      backend builds only under nightly rustc. Owner
-  #                      confirmed, review by 2026-12-29; mirrors deny.toml
-  #                      (private#1428).
-  AUDIT_IGNORES: "--ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555 --ignore RUSTSEC-2026-0620"
 
 stages:
   - auto-tag
@@ -311,6 +301,11 @@ security:audit:
 
 security:deny:
   extends: [.rust-runner-readonly, .security-deny-job]
+
+# Every advisory exception in deny.toml is owned and expires; the old
+# AUDIT_IGNORES and .cargo/audit.toml lists fail here (vauchi/private#1277).
+check:advisory-exceptions:
+  extends: [.advisory-exceptions-job]
 
 # deny.toml's git sources match the reviewed list in vauchi/scripts
 # policy/allowed-git-sources.txt (vauchi/private#1162).
@@ -628,4 +623,4 @@ lint:domain-calls:
     - !reference [.main-retest, rules]
     - !reference [.domain-calls-job, rules]
   variables:
-    VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.26"
+    VAUCHI_SCRIPTS_REF: "ci-templates-v2026.11.31"
