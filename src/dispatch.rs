@@ -92,6 +92,7 @@ pub(crate) async fn run(
             } => {
                 commands::exchange_link::link(
                     config,
+                    locale,
                     their_link.as_deref(),
                     std::time::Duration::from_secs(wait_secs),
                     yes,

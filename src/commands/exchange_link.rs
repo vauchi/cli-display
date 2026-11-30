@@ -28,6 +28,7 @@ const POLL: Duration = Duration::from_secs(2);
 /// `wait` for the exchange to complete.
 pub fn link(
     config: &CliConfig,
+    locale: &str,
     their_link: Option<&str>,
     wait: Duration,
     yes: bool,
@@ -63,7 +64,11 @@ pub fn link(
             let code = exchange
                 .code()
                 .ok_or_else(|| anyhow::anyhow!("missing initiator code"))?;
-            println!("Confirmation code: {}", code.grouped());
+            println!(
+                "{}: {}",
+                display::t("link_exchange.code_label", locale),
+                code.grouped()
+            );
             display::info("Send this code another way than the link.");
             display::info("Send this link to the other person:");
             println!("{url}");
