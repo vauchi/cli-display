@@ -7,6 +7,8 @@
 
 #![cfg(feature = "e2e-test-clock")]
 
+mod common;
+
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
@@ -70,5 +72,111 @@ fn activity_log_uses_injected_clock() {
     assert!(
         output.contains("No activity in the last 60 minutes"),
         "activity without injected clock should hide the 2023 row, got: {output}"
+    );
+}
+
+/// 2033-05-18T03:33:20Z: years after any host clock that runs this test, so
+/// a registry stamped at it is in the future unless the injected clock reads.
+const FAR_FUTURE: u64 = 2_000_000_000;
+
+struct PinnedClock(u64);
+
+impl vauchi_core::clock::Clock for PinnedClock {
+    fn now(&self) -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(self.0)
+    }
+}
+
+/// The storage key the default (file-key) build keeps in `data_dir`.
+fn file_storage_key(data_dir: &std::path::Path) -> vauchi_core::crypto::SymmetricKey {
+    use vauchi_core::crypto::SymmetricKey;
+    use vauchi_core::storage::{FileKeyStorage, SecureStorage as _};
+
+    let fallback: [u8; 32] = std::fs::read(data_dir.join(".fallback-key"))
+        .expect("fallback key")
+        .try_into()
+        .expect("32-byte fallback key");
+    let stored = FileKeyStorage::new(data_dir.join("keys"), SymmetricKey::from_bytes(fallback))
+        .load_key("storage_key")
+        .expect("read storage key")
+        .expect("storage key present");
+    SymmetricKey::from_bytes(stored.as_slice().try_into().expect("32-byte storage key"))
+}
+
+/// Gives the host a contact holding a device registry signed at `at`, as
+/// the relay would deliver it; the CLI has no offline path that stores one.
+fn hold_contact_registry_signed_at(host: &common::Cli, at: u64) {
+    use vauchi_core::card::ContactCard;
+    use vauchi_core::contact::Contact;
+    use vauchi_core::crypto::SymmetricKey;
+    use vauchi_core::identity::{Identity, RegistryBroadcast};
+    use vauchi_core::{SigningKeyPair, Vauchi, VauchiConfig};
+
+    let config = VauchiConfig::with_storage_path(host.data_dir().join("vauchi.db"))
+        .with_storage_key(file_storage_key(host.data_dir()));
+    let vauchi = Vauchi::new_with(
+        config,
+        std::sync::Arc::new(PinnedClock(at)),
+        vauchi_core::rng::OsSecureRng::shared(),
+        None,
+    )
+    .expect("open host storage");
+
+    let bob = Identity::create("Bob", at);
+    let bob_device_key = SigningKeyPair::generate();
+    let registry = bob.initial_device_registry_naming(*bob_device_key.public_key().as_bytes());
+    let contact = Contact::from_exchange(
+        *bob.signing_public_key(),
+        ContactCard::new("Bob"),
+        SymmetricKey::generate(),
+        at,
+    );
+    let contact_id = contact.id().to_string();
+    vauchi
+        .storage()
+        .contacts()
+        .save_contact(&contact)
+        .expect("save contact");
+    let broadcast = RegistryBroadcast::signed_by_device(
+        &registry,
+        bob.signing_keypair(),
+        *bob.device_id(),
+        &bob_device_key,
+        at,
+    );
+    vauchi
+        .storage()
+        .device()
+        .save_contact_device_registry(&contact_id, &broadcast, bob.signing_public_key(), u64::MAX)
+        .expect("save contact device registry");
+}
+
+/// `device finish` opens a fresh database for the joining device and
+/// applies the host's sync payload there. The contact registries in that
+/// payload are checked against the joiner's clock, so the replacement must
+/// read the injected clock like every other command (vauchi/private#1636).
+// @internal
+#[test]
+fn device_finish_checks_synced_registries_against_injected_clock() {
+    let pinned = FAR_FUTURE.to_string();
+    let env = [("VAUCHI_TEST_CLOCK_EPOCH", pinned.as_str())];
+    let host = common::Cli::new();
+    host.stdout_env(&["init", "Alice"], &env);
+    hold_contact_registry_signed_at(&host, FAR_FUTURE);
+    let joiner = common::Cli::new();
+
+    let qr = common::exchange_data(&host.stdout_env(&["device", "link"], &env));
+    let request = common::exchange_data(&joiner.stdout_env(
+        &["device", "join", &qr, "--device-name", "Second", "--yes"],
+        &env,
+    ));
+    let response =
+        common::exchange_data(&host.stdout_env(&["device", "complete", "--yes", &request], &env));
+    joiner.stdout_env(&["device", "finish", &response], &env);
+
+    let contacts = joiner.stdout_env(&["contacts", "list"], &env);
+    assert!(
+        contacts.contains("Bob"),
+        "the joined device must hold the synced contact, got: {contacts}"
     );
 }
