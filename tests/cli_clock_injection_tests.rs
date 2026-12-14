@@ -75,108 +75,142 @@ fn activity_log_uses_injected_clock() {
     );
 }
 
-/// 2033-05-18T03:33:20Z: years after any host clock that runs this test, so
-/// a registry stamped at it is in the future unless the injected clock reads.
-const FAR_FUTURE: u64 = 2_000_000_000;
+/// The fixture reads the storage key from the files the default build
+/// writes; a `secure-storage` build keeps it in the OS keychain instead.
+#[cfg(not(feature = "secure-storage"))]
+mod device_link {
+    use super::common;
+    use vauchi_core::crypto::SymmetricKey;
+    use vauchi_core::{Vauchi, VauchiConfig};
 
-struct PinnedClock(u64);
-
-impl vauchi_core::clock::Clock for PinnedClock {
-    fn now(&self) -> std::time::SystemTime {
-        std::time::UNIX_EPOCH + std::time::Duration::from_secs(self.0)
+    /// A day past the host clock: a registry stamped then is refused as
+    /// being in the future (Core allows 60 s) unless the injected clock reads.
+    fn a_day_ahead() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("host clock after 1970")
+            .as_secs()
+            + 86_400
     }
-}
 
-/// The storage key the default (file-key) build keeps in `data_dir`.
-fn file_storage_key(data_dir: &std::path::Path) -> vauchi_core::crypto::SymmetricKey {
-    use vauchi_core::crypto::SymmetricKey;
-    use vauchi_core::storage::{FileKeyStorage, SecureStorage as _};
+    struct PinnedClock(u64);
 
-    let fallback: [u8; 32] = std::fs::read(data_dir.join(".fallback-key"))
-        .expect("fallback key")
-        .try_into()
-        .expect("32-byte fallback key");
-    let stored = FileKeyStorage::new(data_dir.join("keys"), SymmetricKey::from_bytes(fallback))
-        .load_key("storage_key")
-        .expect("read storage key")
-        .expect("storage key present");
-    SymmetricKey::from_bytes(stored.as_slice().try_into().expect("32-byte storage key"))
-}
+    impl vauchi_core::clock::Clock for PinnedClock {
+        fn now(&self) -> std::time::SystemTime {
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(self.0)
+        }
+    }
 
-/// Gives the host a contact holding a device registry signed at `at`, as
-/// the relay would deliver it; the CLI has no offline path that stores one.
-fn hold_contact_registry_signed_at(host: &common::Cli, at: u64) {
-    use vauchi_core::card::ContactCard;
-    use vauchi_core::contact::Contact;
-    use vauchi_core::crypto::SymmetricKey;
-    use vauchi_core::identity::{Identity, RegistryBroadcast};
-    use vauchi_core::{SigningKeyPair, Vauchi, VauchiConfig};
+    /// The storage key the default (file-key) build keeps in `data_dir`.
+    fn file_storage_key(data_dir: &std::path::Path) -> SymmetricKey {
+        use vauchi_core::storage::{FileKeyStorage, SecureStorage as _};
 
-    let config = VauchiConfig::with_storage_path(host.data_dir().join("vauchi.db"))
-        .with_storage_key(file_storage_key(host.data_dir()));
-    let vauchi = Vauchi::new_with(
-        config,
-        std::sync::Arc::new(PinnedClock(at)),
-        vauchi_core::rng::OsSecureRng::shared(),
-        None,
-    )
-    .expect("open host storage");
+        let fallback: [u8; 32] = std::fs::read(data_dir.join(".fallback-key"))
+            .expect("fallback key")
+            .try_into()
+            .expect("32-byte fallback key");
+        let stored = FileKeyStorage::new(data_dir.join("keys"), SymmetricKey::from_bytes(fallback))
+            .load_key("storage_key")
+            .expect("read storage key")
+            .expect("storage key present");
+        SymmetricKey::from_bytes(stored.as_slice().try_into().expect("32-byte storage key"))
+    }
 
-    let bob = Identity::create("Bob", at);
-    let bob_device_key = SigningKeyPair::generate();
-    let registry = bob.initial_device_registry_naming(*bob_device_key.public_key().as_bytes());
-    let contact = Contact::from_exchange(
-        *bob.signing_public_key(),
-        ContactCard::new("Bob"),
-        SymmetricKey::generate(),
-        at,
-    );
-    let contact_id = contact.id().to_string();
-    vauchi
-        .storage()
-        .contacts()
-        .save_contact(&contact)
-        .expect("save contact");
-    let broadcast = RegistryBroadcast::signed_by_device(
-        &registry,
-        bob.signing_keypair(),
-        *bob.device_id(),
-        &bob_device_key,
-        at,
-    );
-    vauchi
-        .storage()
-        .device()
-        .save_contact_device_registry(&contact_id, &broadcast, bob.signing_public_key(), u64::MAX)
-        .expect("save contact device registry");
-}
+    /// The CLI's database, opened in-process on a clock pinned to `at`.
+    fn open_storage(cli: &common::Cli, at: u64) -> Vauchi {
+        let config = VauchiConfig::with_storage_path(cli.data_dir().join("vauchi.db"))
+            .with_storage_key(file_storage_key(cli.data_dir()));
+        Vauchi::new_with(
+            config,
+            std::sync::Arc::new(PinnedClock(at)),
+            vauchi_core::rng::OsSecureRng::shared(),
+            None,
+        )
+        .expect("open CLI storage")
+    }
 
-/// `device finish` opens a fresh database for the joining device and
-/// applies the host's sync payload there. The contact registries in that
-/// payload are checked against the joiner's clock, so the replacement must
-/// read the injected clock like every other command (vauchi/private#1636).
-// @internal
-#[test]
-fn device_finish_checks_synced_registries_against_injected_clock() {
-    let pinned = FAR_FUTURE.to_string();
-    let env = [("VAUCHI_TEST_CLOCK_EPOCH", pinned.as_str())];
-    let host = common::Cli::new();
-    host.stdout_env(&["init", "Alice"], &env);
-    hold_contact_registry_signed_at(&host, FAR_FUTURE);
-    let joiner = common::Cli::new();
+    /// Gives the host a contact holding a device registry signed at `at`, as
+    /// the relay would deliver it; the CLI has no offline path that stores
+    /// one. Returns the contact's id and the registry's signing device.
+    fn hold_contact_registry_signed_at(host: &common::Cli, at: u64) -> (String, [u8; 32]) {
+        use vauchi_core::SigningKeyPair;
+        use vauchi_core::card::ContactCard;
+        use vauchi_core::contact::Contact;
+        use vauchi_core::identity::{Identity, RegistryBroadcast};
 
-    let qr = common::exchange_data(&host.stdout_env(&["device", "link"], &env));
-    let request = common::exchange_data(&joiner.stdout_env(
-        &["device", "join", &qr, "--device-name", "Second", "--yes"],
-        &env,
-    ));
-    let response =
-        common::exchange_data(&host.stdout_env(&["device", "complete", "--yes", &request], &env));
-    joiner.stdout_env(&["device", "finish", &response], &env);
+        let vauchi = open_storage(host, at);
+        let bob = Identity::create("Bob", at);
+        let bob_device_key = SigningKeyPair::generate();
+        let registry = bob.initial_device_registry_naming(*bob_device_key.public_key().as_bytes());
+        let contact = Contact::from_exchange(
+            *bob.signing_public_key(),
+            ContactCard::new("Bob"),
+            SymmetricKey::generate(),
+            at,
+        );
+        let contact_id = contact.id().to_string();
+        vauchi
+            .storage()
+            .contacts()
+            .save_contact(&contact)
+            .expect("save contact");
+        let broadcast = RegistryBroadcast::signed_by_device(
+            &registry,
+            bob.signing_keypair(),
+            *bob.device_id(),
+            &bob_device_key,
+            at,
+        );
+        vauchi
+            .storage()
+            .device()
+            .save_contact_device_registry(
+                &contact_id,
+                &broadcast,
+                bob.signing_public_key(),
+                u64::MAX,
+            )
+            .expect("save contact device registry");
+        (contact_id, *bob.device_id())
+    }
 
-    let contacts = joiner.stdout_env(&["contacts", "list"], &env);
-    assert!(
-        contacts.contains("Bob"),
-        "the joined device must hold the synced contact, got: {contacts}"
-    );
+    /// `device finish` opens a fresh database for the joining device and
+    /// applies the host's sync payload there. The contact registries in that
+    /// payload are checked against the joiner's clock, so the replacement must
+    /// read the injected clock like every other command (vauchi/private#1636).
+    // @internal
+    #[test]
+    fn device_finish_checks_synced_registries_against_injected_clock() {
+        let at = a_day_ahead();
+        let pinned = at.to_string();
+        let env = [("VAUCHI_TEST_CLOCK_EPOCH", pinned.as_str())];
+        let host = common::Cli::new();
+        host.stdout_env(&["init", "Alice"], &env);
+        let (bob_id, bob_device) = hold_contact_registry_signed_at(&host, at);
+        let joiner = common::Cli::new();
+
+        let qr = common::exchange_data(&host.stdout_env(&["device", "link"], &env));
+        let request = common::exchange_data(&joiner.stdout_env(
+            &["device", "join", &qr, "--device-name", "Second", "--yes"],
+            &env,
+        ));
+        let response = common::exchange_data(
+            &host.stdout_env(&["device", "complete", "--yes", &request], &env),
+        );
+        joiner.stdout_env(&["device", "finish", &response], &env);
+
+        let contacts = joiner.stdout_env(&["contacts", "list"], &env);
+        assert!(
+            contacts.contains("Bob"),
+            "the joined device must hold the synced contact, got: {contacts}"
+        );
+        let registry = open_storage(&joiner, at)
+            .storage()
+            .device()
+            .load_contact_device_registry(&bob_id)
+            .expect("read Bob's device registry")
+            .expect("the joined device must hold Bob's device registry");
+        assert_eq!(registry.signer_device_id(), Some(bob_device));
+        assert_eq!(registry.timestamp(), at);
+    }
 }
