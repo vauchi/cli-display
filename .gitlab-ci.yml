@@ -217,8 +217,8 @@ test:unit:
     expire_in: 1 week
 
 # The binary e2e runs is built with e2e-test-clock; test:unit builds
-# without it and so never compiles the tests of the test-clock seam
-# (private#1636).
+# without it and so never compiles the tests gated on that feature
+# (private#1636). Every target runs, so a gated test in any file is caught.
 test:e2e-test-clock:
   extends: [.rust-runner, .validation-rust, .timeout-cold-rebuild]
   stage: test
@@ -226,7 +226,7 @@ test:e2e-test-clock:
     - job: lint:format
       optional: true
   script:
-    - cargo nextest run --profile ci --no-default-features --features e2e-test-clock --bins --test cli_clock_injection_tests
+    - cargo nextest run --profile ci --all-targets --no-default-features --features e2e-test-clock
   artifacts:
     when: always
     reports:
@@ -511,6 +511,8 @@ build:release:
   needs:
     - job: contract:replay
     - job: test:unit
+      optional: true
+    - job: test:e2e-test-clock
       optional: true
     - job: lint:format
       optional: true
