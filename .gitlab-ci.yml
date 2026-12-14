@@ -216,6 +216,23 @@ test:unit:
       junit: target/nextest/ci/junit.xml
     expire_in: 1 week
 
+# The binary e2e runs is built with e2e-test-clock; test:unit builds
+# without it and so never compiles the tests of the test-clock seam
+# (private#1636).
+test:e2e-test-clock:
+  extends: [.rust-runner, .validation-rust, .timeout-cold-rebuild]
+  stage: test
+  needs:
+    - job: lint:format
+      optional: true
+  script:
+    - cargo nextest run --profile ci --no-default-features --features e2e-test-clock --bins --test cli_clock_injection_tests
+  artifacts:
+    when: always
+    reports:
+      junit: target/nextest/ci/junit.xml
+    expire_in: 1 week
+
 check:display-release:
   stage: lint
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
