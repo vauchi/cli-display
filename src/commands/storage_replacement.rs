@@ -8,6 +8,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use vauchi_core::{Vauchi, VauchiConfig};
 
+use crate::commands::common::build_vauchi;
 use crate::config::CliConfig;
 use crate::display;
 
@@ -44,7 +45,7 @@ pub(super) fn replace<T>(
     let wb_config = VauchiConfig::with_storage_path(&staged_path)
         .with_relay_url(&config.relay_url)
         .with_storage_key(config.storage_key()?);
-    let mut replacement = Vauchi::new(wb_config)?;
+    let mut replacement = build_vauchi(wb_config)?;
     let prepared = prepare(&mut replacement)?;
     replacement.storage().wal_checkpoint()?;
     drop(replacement);

@@ -160,7 +160,7 @@ pub(crate) fn reset_local_state(config: &CliConfig) -> Result<()> {
 /// Builds the Vauchi instance for `wb_config`. Only the dedicated
 /// `e2e-test-clock` binary can pin `VAUCHI_TEST_CLOCK_EPOCH` and thread
 /// its clock into core. Shipping binaries always retain the system clock.
-fn build_vauchi(wb_config: VauchiConfig) -> Result<Vauchi> {
+pub(super) fn build_vauchi(wb_config: VauchiConfig) -> Result<Vauchi> {
     let clock = crate::clock::is_pinned().then(crate::clock::shared);
     build_vauchi_with_clock(wb_config, clock)
 }
