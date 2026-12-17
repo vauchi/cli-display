@@ -20,8 +20,6 @@ use crate::display;
 /// vauchi contacts merge "Alice" "Alice Work"
 /// ```
 pub fn merge(config: &CliConfig, contact1: &str, contact2: &str, locale: &str) -> Result<()> {
-    use vauchi_core::contact::merge::merge_contacts;
-
     let wb = open_vauchi(config)?;
 
     let primary = find_contact(&wb, contact1)?;
@@ -66,11 +64,7 @@ pub fn merge(config: &CliConfig, contact1: &str, contact2: &str, locale: &str) -
     }
     println!();
 
-    let merged = merge_contacts(&primary, &secondary);
-
-    wb.update_contact(&merged)?;
-
-    wb.remove_contact(&secondary_id)?;
+    wb.merge_contacts(primary.id(), &secondary_id)?;
 
     display::success(&format!(
         "Merged {} into {} ({} new fields added)",
