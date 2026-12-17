@@ -315,8 +315,7 @@ fn contract_find_duplicates_returns_pairs() {
 
 #[test]
 fn contract_merge_contacts_preserves_primary_name() {
-    use vauchi_core::contact::merge::merge_contacts;
-    use vauchi_core::crypto::SymmetricKey;
+    use vauchi_core::{Vauchi, crypto::SymmetricKey};
 
     let card1 = vauchi_core::ContactCard::new("Primary Contact");
     let card2 = vauchi_core::ContactCard::new("Secondary Contact");
@@ -334,7 +333,10 @@ fn contract_merge_contacts_preserves_primary_name() {
         vauchi_core::clock::SystemClock::shared().unix_seconds(),
     );
 
-    let merged = merge_contacts(&primary, &secondary);
+    let vauchi = Vauchi::in_memory().unwrap();
+    vauchi.add_contact(primary.clone()).unwrap();
+    vauchi.add_contact(secondary.clone()).unwrap();
+    let merged = vauchi.merge_contacts(primary.id(), secondary.id()).unwrap();
 
     assert_eq!(
         merged.display_name(),
@@ -350,8 +352,7 @@ fn contract_merge_contacts_preserves_primary_name() {
 
 #[test]
 fn contract_merge_contacts_adds_unique_fields() {
-    use vauchi_core::contact::merge::merge_contacts;
-    use vauchi_core::crypto::SymmetricKey;
+    use vauchi_core::{Vauchi, crypto::SymmetricKey};
 
     let mut card1 = vauchi_core::ContactCard::new("Primary");
     card1
@@ -386,7 +387,10 @@ fn contract_merge_contacts_adds_unique_fields() {
         vauchi_core::clock::SystemClock::shared().unix_seconds(),
     );
 
-    let merged = merge_contacts(&primary, &secondary);
+    let vauchi = Vauchi::in_memory().unwrap();
+    vauchi.add_contact(primary.clone()).unwrap();
+    vauchi.add_contact(secondary.clone()).unwrap();
+    let merged = vauchi.merge_contacts(primary.id(), secondary.id()).unwrap();
 
     assert_eq!(
         merged.card().fields().len(),
