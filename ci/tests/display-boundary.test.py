@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import runpy
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -21,6 +22,15 @@ def graph(extra=()):
 
 
 class DisplayBoundaryTest(unittest.TestCase):
+    # @internal — ADR-078 step 3 retires the duplicate Core-linking app.
+    def test_repository_contains_only_the_display_workspace(self):
+        root = Path(__file__).resolve().parents[2]
+        manifest = tomllib.loads((root / "Cargo.toml").read_text())
+        self.assertNotIn("package", manifest)
+        self.assertEqual(manifest["workspace"]["members"], ["cli-display"])
+        self.assertFalse((root / "src").exists())
+        self.assertFalse((root / "tests").exists())
+
     # @internal — ADR-078 display dependency boundary.
     def test_contract_and_terminal_dependencies_pass_with_app_elsewhere_in_workspace(self):
         CHECK(graph())

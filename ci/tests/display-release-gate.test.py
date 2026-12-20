@@ -43,13 +43,10 @@ def condition_matches(condition, variables):
 
 
 class DisplayReleaseGateTest(unittest.TestCase):
-    # @internal — ADR-078: publication must wait for display conformance.
-    def test_every_package_publisher_requires_the_display_gate(self):
+    # @internal — ADR-078 step 3: the application publisher retired.
+    def test_no_application_package_publisher_remains(self):
         publishers = [name for name in JOBS if name.startswith("publish:package:")]
-        self.assertTrue(publishers, "no package publisher found")
-        for publisher in publishers:
-            with self.subTest(publisher=publisher):
-                self.assertIn("contract:replay", required_ancestors(publisher))
+        self.assertEqual(publishers, [])
 
     # @internal — A tag pipeline has no CI_COMMIT_BRANCH.
     def test_stable_tags_select_a_blocking_display_job(self):

@@ -22,36 +22,6 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 # check-advisory-exceptions.py requires, then the evidence.
 unused-ignored-advisory = "deny"
 
-[[advisories.ignore]]
-id = "RUSTSEC-2026-0543"
-reason = """\
-  issue=vauchi/private#1274; owner=maintainer; class=warning; \
-  introduced=2026-11-17; review-by=2027-02-26; exit=rxing drops chrono, a \
-  vauchi fork does, or rqrr alone meets the decode-rate floor; chrono \
-  unmaintained, reached only through rxing, vauchi-core's QR decoder, \
-  which needs it for calendar-result parsing and Aztec; the QR-only decode \
-  path never calls either"""
-
-[[advisories.ignore]]
-id = "RUSTSEC-2026-0555"
-reason = """\
-  issue=vauchi/private#1274; owner=maintainer; class=warning; \
-  introduced=2026-11-17; review-by=2027-02-26; exit=rxing drops chrono-tz, \
-  a vauchi fork does, or rqrr alone meets the decode-rate floor; chrono-tz \
-  unmaintained, reached only through rxing, vauchi-core's QR decoder, next \
-  to chrono; the QR-only decode path never calls it"""
-
-[[advisories.ignore]]
-id = "RUSTSEC-2026-0620"
-reason = """\
-  issue=vauchi/private#1428; owner=maintainer; class=vulnerability; \
-  introduced=2026-11-29; review-by=2026-12-29; exit=the lockfile holds \
-  curve25519-dalek 5.1 or later (ed25519-dalek 3, x25519-dalek 3, ohttp \
-  0.8, the spake2 fork); curve25519-dalek 4.1.3, through vauchi-core \
-  v0.112.0, compiles its AVX-512 backend only under a nightly rustc \
-  (build.rs, cfg nightly); the CLI builds under the pinned 1.93.1 and no \
-  job here uses a nightly rustc"""
-
 [licenses]
 version = 2
 allow = [
@@ -96,14 +66,5 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
-    "https://gitlab.com/vauchi/cli-display.git",
     "https://gitlab.com/vauchi/contract.git",
-    "https://gitlab.com/vauchi/core.git",
-    "https://gitlab.com/vauchi/gtk-display.git",
-    "https://gitlab.com/vauchi/linux-hw.git",
-    "https://gitlab.com/vauchi/qt-display.git",
-    "https://gitlab.com/vauchi/relay.git",
-    "https://gitlab.com/vauchi/tui-display.git",
-    "https://gitlab.com/vauchi/utils/rqrr.git",
-    "https://gitlab.com/vauchi/utils/spake2.git",
 ]

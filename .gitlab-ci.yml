@@ -64,29 +64,11 @@ variables:
   MAIN_RETEST_TEMPLATES: "on"
 
 stages:
-  - auto-tag
   - lint
   - test
   - mutation
   - security
-  - build
-  - verify
   - deploy
-
-# ============================================================
-# Auto-Tag Stage (main branch only)
-# ============================================================
-# When Cargo.toml version is bumped and merged to main,
-# automatically create a v{version} tag to trigger the release pipeline.
-
-auto-tag:version:
-  extends: .auto-tag
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $CI_PIPELINE_SOURCE == "pipeline" || $CI_PIPELINE_SOURCE == "trigger"
-      when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Main re-runs only what the merged MR's pipeline did not prove on the
 # same tree (vauchi/private#1179, decision 8). A job whose rules start
@@ -128,64 +110,9 @@ lint:humble:
 
 # Exact-zero release gate (ADR-066): a release tag may carry no remaining
 # Humble UI boundary violations, unlike MR ratchets which let existing
-# debt shrink over time. Wired into build:release's needs below so a
-# failing gate blocks publish:package:cli even though needs: makes that
-# job DAG-ordered past the lint stage.
+# debt shrink over time.
 release:ratchet-zero:
   extends: .release-ratchet-zero
-
-check:release-provenance:
-  stage: lint
-  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
-  tags: [docker]
-  needs: []
-  script:
-    - ci/tests/release-provenance.test.sh
-  rules:
-    - !reference [.main-retest, rules]
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-# e2e's smoke suite on this merge request's CLI (vauchi/private#1118).
-# Core's gate runs the suite on e2e's in-process Core device and builds no
-# CLI, so a Core change the CLI must follow can merge first; the CLI meets
-# it here, at the pin bump. The CLI is built from this checkout with the
-# Core it pins; e2e's relays are built at their pins.
-test:e2e-smoke:
-  extends: [.linux-runner, .timeout-cold-rebuild]
-  stage: test
-  needs: []
-  variables:
-    E2E_DIR: ${CI_PROJECT_DIR}/../e2e-for-cli-${CI_JOB_ID}
-  script:
-    - git clone --depth=1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/vauchi/e2e.git" "$E2E_DIR"
-    - sh ci/e2e-smoke.sh "$E2E_DIR" "$CI_PROJECT_DIR"
-  after_script:
-    - rm -rf "${CI_PROJECT_DIR}/../e2e-for-cli-${CI_JOB_ID}"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        compare_to: refs/heads/$CI_DEFAULT_BRANCH
-        paths:
-          - src/**/*
-          - cli-display/**/*
-          - Cargo.toml
-          - Cargo.lock
-          - ci/e2e-smoke.sh
-          - .gitlab-ci.yml
-
-# The contract of test:e2e-smoke.
-check:e2e-smoke:
-  stage: lint
-  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
-  tags: [docker]
-  needs: []
-  script:
-    - sh ci/tests/e2e-smoke.test.sh
-  rules:
-    - !reference [.main-retest, rules]
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Duplicate dependency check (advisory)
 lint:duplicates:
@@ -216,23 +143,6 @@ test:unit:
       junit: target/nextest/ci/junit.xml
     expire_in: 1 week
 
-# The binary e2e runs is built with e2e-test-clock; test:unit builds
-# without it and so never compiles the tests gated on that feature
-# (private#1636). Every target runs, so a gated test in any file is caught.
-test:e2e-test-clock:
-  extends: [.rust-runner, .validation-rust, .timeout-cold-rebuild]
-  stage: test
-  needs:
-    - job: lint:format
-      optional: true
-  script:
-    - cargo nextest run --profile ci --all-targets --no-default-features --features e2e-test-clock
-  artifacts:
-    when: always
-    reports:
-      junit: target/nextest/ci/junit.xml
-    expire_in: 1 week
-
 check:display-release:
   stage: lint
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
@@ -242,7 +152,6 @@ check:display-release:
     - apk add --no-cache python3 py3-yaml
   script:
     - python3 ci/tests/display-release-gate.test.py
-    - python3 ci/tests/package-publication.test.py
   rules: !reference [contract:replay, rules]
 
 # ADR-078 D-11 looks for this job name in every shell repository: it replays
@@ -375,38 +284,9 @@ security:vet-autofix:
   script:
     - ./vet-autofix.sh --sync-from=77874344
 
-# ============================================================
-# Advisory: Cargo.lock Freshness Check
-# ============================================================
-# Passes when the Core pin is merely behind main; fails, and blocks, only
-# when the pin points at a commit Core no longer has (private#810).
-
-check:core-freshness:
-  extends: .check-core-freshness
-  allow_failure: false
-
 # Blocks MRs with non-main branch refs in Cargo.toml git dependencies.
 check:branch-refs:
   extends: .check-git-branch-refs
-
-# Run after qualification: an early failure auto-cancels the other jobs.
-check:core-release-pin:
-  extends: [.linux-runner-nocache, .verified-fetch-script]
-  stage: .post
-  allow_failure: false
-  when: always
-  before_script:
-    - !reference [.self-hosted, before_script]
-    - !reference [.verified-fetch-script, before_script]
-  variables:
-    VAUCHI_SCRIPTS_REF: "f1270b2757366a07cf222c21f7ed71b5eec2d222"
-    FETCH_SCRIPT_PATH: "scripts/core-pins.py"
-    FETCH_SCRIPT_OUTPUT: ".core-release-pin-check.py"
-    FETCH_SCRIPT_SHA256: "195602c75ae189bc499fafe168633ed2fe18fcd9e320c202b47e2e0cf09a1e20"
-  script:
-    - python3 .core-release-pin-check.py require-release --kind cargo Cargo.toml --lockfile Cargo.lock --verify-tag
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 # Presentation drift: verify every canonical presentation node is rendered.
 check:design-drift:
@@ -500,112 +380,6 @@ rc:mutation:
 
 rc:security:audit:
   extends: [.rust-runner-readonly, .rc-security-audit]
-
-# ============================================================
-# Build Stage
-# ============================================================
-
-build:release:
-  extends: [.linux-runner, .timeout-standard]
-  stage: build
-  needs:
-    - job: contract:replay
-    - job: test:unit
-      optional: true
-    - job: test:e2e-test-clock
-      optional: true
-    - job: lint:format
-      optional: true
-    - job: release:ratchet-zero
-      optional: true
-  script:
-    - cargo build --release --locked
-  artifacts:
-    paths:
-      - target/release/vauchi
-    expire_in: 1 week
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-    # Run in MRs when dependency pins change so Cargo verifies the lockfile.
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        compare_to: refs/heads/$CI_DEFAULT_BRANCH
-        paths:
-          - "Cargo.toml"
-          - "Cargo.lock"
-          - ".gitlab-ci.yml"
-
-# Publish the release binary to the GitLab generic package registry so
-# downstream E2E tests can fetch it by SHA or tag instead of rebuilding.
-publish:package:cli:
-  stage: deploy
-  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21
-  tags: [docker]
-  needs:
-    - job: build:release
-      artifacts: true
-  variables:
-    PACKAGE_NAME: "vauchi-cli"
-    BINARY_NAME: "vauchi-cli-linux-amd64"
-  before_script:
-    - apk add --no-cache curl coreutils
-  script:
-    - |
-      set -euo pipefail
-      cp target/release/vauchi "${BINARY_NAME}"
-      sha256sum "${BINARY_NAME}" > "${BINARY_NAME}.sha256"
-
-      upload_package() {
-        local version="$1"
-        local base="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${PACKAGE_NAME}/${version}"
-        curl -fsSL --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "${BINARY_NAME}" "${base}/${BINARY_NAME}"
-        curl -fsSL --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "${BINARY_NAME}.sha256" "${base}/${BINARY_NAME}.sha256"
-        echo "✅ Published ${PACKAGE_NAME}@${version}"
-      }
-
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        upload_package "${CI_COMMIT_TAG}"
-      else
-        upload_package "${CI_COMMIT_SHA}"
-      fi
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    # An upstream-triggered rerun rebuilds the same SHA with newer core
-    # main — same package version, different content; the registry
-    # rejects the duplicate with 400. Only the push pipeline publishes.
-    - if: $CI_PIPELINE_SOURCE == "pipeline" || $CI_PIPELINE_SOURCE == "trigger"
-      when: never
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-
-# ============================================================
-# Verify Stage (upstream trigger only)
-# ============================================================
-# Runs when core merges to main and triggers this repo via
-# verify:downstream-rust. Verifies this repo builds and tests
-# pass against the updated vauchi-core.
-
-verify:upstream-compat:
-  extends: [.rust-runner, .verify-on-upstream, .verify-nextest-artifacts, .timeout-standard]
-  stage: verify
-  needs: []
-  script:
-    - cargo nextest run --profile ci --all-targets --no-default-features
-
-# Runs when core creates a dev/RC tag and triggers this repo.
-# Verifies this repo builds and tests pass against the core tag.
-verify:upstream-prerelease:
-  extends: [.rust-runner, .verify-on-upstream-prerelease, .verify-nextest-artifacts, .timeout-standard]
-  stage: verify
-  needs: []
-  script:
-    - cargo nextest run --profile ci --all-targets --no-default-features
 
 # ============================================================
 # Deploy Stage — Badge Pages
